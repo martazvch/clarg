@@ -3,13 +3,14 @@ const Type = std.builtin.Type;
 const Writer = std.Io.Writer;
 
 const Proto = @import("proto.zig").Proto;
-const ProtoErr = @import("proto.zig").Error;
+const ProtoError = @import("proto.zig").Error;
 const utils = @import("utils.zig");
 const Span = utils.Span;
 const kebabFromSnake = utils.kebabFromSnake;
 const snakeFromKebab = utils.snakeFromKebab;
 
 const arg = @import("arg.zig");
+const ArgError = arg.Error;
 const Diag = @import("Diag.zig");
 
 args: []const [:0]const u8,
@@ -28,7 +29,7 @@ const Error = error{
     ChainNonBool,
 };
 
-pub const AllErrors = std.Io.Writer.Error || Error || ProtoErr;
+pub const AllErrors = Diag.Error || Error || ProtoError || ArgError;
 
 pub var prog: []const u8 = "";
 
@@ -72,6 +73,9 @@ fn parseCmd(self: *Self, Args: type, diag: *Diag, comptime config: Config) AllEr
     if (@typeInfo(Args) != .@"struct") {
         @compileError("Arguments type must be a structure");
     }
+
+    try arg.checkArgs(Args, diag);
+
     const ParsedArgs = arg.ParsedArgs(Args);
     const ArgsProto = Proto(arg.ArgsWithHelp(Args));
 

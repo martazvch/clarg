@@ -192,6 +192,5 @@ Syntax is: `./prog -/a=6 --/dump-ir`
 
 - [ ] Implement multiple use of same argument
 - [ ] When printing help for a command, the name could indicate command name
-- [ ] Verify if multiple args share the same short name
 - [ ] Support '--' to start a list of unprocessed arguments passed to the user
 

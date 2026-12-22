@@ -104,3 +104,11 @@ test "chain non booleans" {
     };
     try clargTest(Args, .{}, &.{ "nonbool", "-abc" }, "Can only chain boolean flags, but '-b' is of type '<int>'");
 }
+
+test "duplicate short name" {
+    const Args = struct {
+        arg1: Arg(bool) = .{ .short = 'p' },
+        arg2: Arg(bool) = .{ .short = 'p' },
+    };
+    try clargTest(Args, .{}, &.{"nonbool"}, "Duplicate of short name 'p' for field 'arg2'");
+}

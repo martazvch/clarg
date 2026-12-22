@@ -1,5 +1,6 @@
 const std = @import("std");
 const StructField = std.lang.Type.Struct.FieldAttributes;
+const Diag = @import("Diag.zig");
 
 pub fn Arg(arg: anytype) type {
     return struct {
@@ -127,11 +128,37 @@ pub fn maxLen(Args: type) usize {
     return len;
 }
 
-/// Creates a structure with only the fields names and values. Final result of parsing arguments
-pub fn ParsedArgs(Args1: type) type {
-    const Args = ArgsWithHelp(Args1);
+// -----------------
+//  Argument checks
+// -----------------
+pub const Error = error{DuplicateShort} || Diag.Error;
 
-    const info = @typeInfo(Args).@"struct";
+pub fn checkArgs(Args: type, diag: *Diag) Error!void {
+    try checkNoShortDuplicates(Args, diag);
+}
+
+fn checkNoShortDuplicates(Args: type, diag: *Diag) Error!void {
+    const info = @typeInfo(ArgsWithHelp(Args)).@"struct";
+    var map: [24]bool = @splat(false);
+
+    inline for (info.field_names, info.field_types, info.field_attrs) |name, Field, attr| {
+        if (attr.defaultValue(Field)) |def| {
+            if (def.short) |short| {
+                const index = short - 97;
+
+                if (map[index]) {
+                    try diag.print("Duplicate of short name '{s}' for field '{s}'", .{ [1]u8{short}, name });
+                    return error.DuplicateShort;
+                }
+                map[index] = true;
+            }
+        }
+    }
+}
+
+/// Creates a structure with only the fields names and values. Final result of parsing arguments
+pub fn ParsedArgs(Args: type) type {
+    const info = @typeInfo(ArgsWithHelp(Args)).@"struct";
     var field_names: [info.field_names.len][]const u8 = undefined;
     var field_types: [info.field_types.len]type = undefined;
     var field_attrs: [info.field_attrs.len]std.builtin.Type.Struct.FieldAttributes = undefined;
