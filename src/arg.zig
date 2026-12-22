@@ -134,6 +134,10 @@ pub fn maxLen(Args: type) usize {
 pub const Error = error{DuplicateShort} || Diag.Error;
 
 pub fn checkArgs(Args: type, diag: *Diag) Error!void {
+    if (@typeInfo(Args) != .@"struct") {
+        @compileError("Arguments type must be a structure");
+    }
+
     try checkNoShortDuplicates(Args, diag);
 }
 

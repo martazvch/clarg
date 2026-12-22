@@ -70,18 +70,13 @@ fn prev(self: *const Self) []const u8 {
 }
 
 fn parseCmd(self: *Self, Args: type, diag: *Diag, comptime config: Config) AllErrors!arg.ParsedArgs(Args) {
-    if (@typeInfo(Args) != .@"struct") {
-        @compileError("Arguments type must be a structure");
-    }
-
     try arg.checkArgs(Args, diag);
-
-    const ParsedArgs = arg.ParsedArgs(Args);
     const ArgsProto = Proto(arg.ArgsWithHelp(Args));
 
     var options_started = false;
     var parsed_positional: usize = 0;
-    var res = ParsedArgs{};
+
+    var res: arg.ParsedArgs(Args) = .{};
     var proto: ArgsProto = .{};
     const info = @typeInfo(arg.ArgsWithHelp(Args)).@"struct";
 

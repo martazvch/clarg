@@ -90,7 +90,11 @@ pub fn main(init: std.process.Init) !void {
     };
 
     const parsed = clarg.parse(Args, args, &diag, config) catch {
-        try diag.reportToFile(init.io, .stderr());
+        // Either report to file
+        // try diag.reportToFile(Args, init.io, .stderr());
+
+        // Or report and print help
+        try diag.reportAndPrintHelpToFile(Args, init.io, .stderr());
         std.process.exit(1);
     };
 
