@@ -35,6 +35,7 @@ Clarg support all of the following:
     - String
     - Enums
 - Positional arguments
+- Chain boolean flags with short names: `-xvf`
 - Disable argument with `-/` or `--/`
 - Required argument
 - Sub-commands and nested sub-commands
@@ -182,7 +183,7 @@ Options:
 
 ## Disabling argument
 
-Disabling argument allow you to temporarly delete an argument by prefixing it with '-/' or '--/'.
+Disabling argument allow you to temporarly delete an argument by prefixing it with `-/` or `--/`.
 In practise, it's really useful to not spend all your time deleting and rewriting entire arguments
 when just experimenting.
 Syntax is: `./prog -/a=6 --/dump-ir`

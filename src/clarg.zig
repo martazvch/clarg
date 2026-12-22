@@ -25,6 +25,7 @@ const Error = error{
     UnknownArg,
     NamedPositional,
     InvalidArg,
+    ChainNonBool,
 };
 
 pub const AllErrors = std.Io.Writer.Error || Error || ProtoErr;
@@ -72,11 +73,12 @@ fn parseCmd(self: *Self, Args: type, diag: *Diag, comptime config: Config) AllEr
         @compileError("Arguments type must be a structure");
     }
     const ParsedArgs = arg.ParsedArgs(Args);
+    const ArgsProto = Proto(arg.ArgsWithHelp(Args));
 
     var options_started = false;
     var parsed_positional: usize = 0;
     var res = ParsedArgs{};
-    var proto: Proto(arg.ArgsWithHelp(Args)) = .{};
+    var proto: ArgsProto = .{};
     const info = @typeInfo(arg.ArgsWithHelp(Args)).@"struct";
 
     cmd: {
@@ -108,10 +110,10 @@ fn parseCmd(self: *Self, Args: type, diag: *Diag, comptime config: Config) AllEr
             snakeFromKebab(scratch);
 
             if (!options_started and arg_parsed.is_cmd) {
-                inline for (info.field_names, info.field_types, info.field_attrs) |fname, ty, attr| {
-                    if (comptime arg.is(attr, ty, .cmd)) {
+                inline for (info.field_names, info.field_types, info.field_attrs) |fname, Field, attr| {
+                    if (comptime arg.is(attr, Field, .cmd)) {
                         if (std.mem.eql(u8, fname, scratch)) {
-                            @field(res, fname) = try self.parseCmd(ty.Declared, diag, config);
+                            @field(res, fname) = try self.parseCmd(Field.Declared, diag, config);
                             break :cmd;
                         }
                     }
@@ -125,60 +127,70 @@ fn parseCmd(self: *Self, Args: type, diag: *Diag, comptime config: Config) AllEr
 
             options_started = true;
 
-            inline for (info.field_names, info.field_types, info.field_attrs) |fname, ty, attr| {
-                if (matchField(fname, ty, attr, scratch, arg_parsed.is_short)) {
-                    // Due to argument parsing, we could match an option even if user didn't provide '-' or '--' prefix
-                    if (full_name[0] != '-') {
-                        try diag.print(
-                            "Argument must start with '-' or '--', found '{s}'",
-                            .{full_name},
-                        );
-                        return error.UnknownArg;
-                    }
+            // Chaining boolean flags like '-xzf'
+            if (arg_parsed.is_short and scratch.len > 1) {
+                for (scratch) |c| {
+                    inline for (info.field_names, info.field_types, info.field_attrs) |fname, Field, attr| {
+                        if (matchFieldShort(Field, attr, c)) {
+                            try namedFieldStartsWithDash(full_name, diag);
+                            try namedNotAlreadyDone(ArgsProto, proto, fname, full_name, diag);
+                            try expectNonPositional(Field, attr, full_name, diag);
 
-                    if (@field(proto.fields, fname).done) {
-                        try diag.print("Already parsed argument '{s}' (or its long/short version)", .{full_name});
-                        return error.AlreadyParsed;
-                    } else {
-                        // Check if it's a positional, can't use them by their name
-                        if (attr.defaultValue(ty)) |def| if (def.positional) {
-                            try diag.print("Can't use '{s}' by it's name as it's a positional argument", .{full_name});
-                            return error.NamedPositional;
-                        };
+                            // If it's a boolean flag, no value needed
+                            if (Field.Value != bool) {
+                                try diag.print(
+                                    "Can only chain boolean flags, but '-{s}' is of type '{s}'",
+                                    .{ [1]u8{c}, arg.typeStr(Field) },
+                                );
+                                return error.ChainNonBool;
+                            }
 
-                        if (arg_parsed.value) |value| {
-                            @field(res, fname) = argValue(ty.Value, value) catch {
-                                try diag.print("Expect a value of type '{s}' for argument '{s}'", .{ arg.typeStr(ty), full_name });
-                                return error.WrongValueType;
-                            };
-                        }
-                        // If it's a boolean flag, no value needed
-                        else if (ty.Value == bool) {
                             @field(res, fname) = true;
                         }
-                        // If the value was needed
-                        else if (arg.needsValue(ty)) {
-                            try diag.print("Expect a value of type '{s}' for argument '{s}'", .{ arg.typeStr(ty), full_name });
-                            return error.ExpectValue;
-                        }
-
-                        @field(proto.fields, fname).done = true;
-                        continue :arg;
                     }
+                }
+
+                continue :arg;
+            }
+
+            inline for (info.field_names, info.field_types, info.field_attrs) |fname, Field, attr| {
+                if (matchField(fname, Field, attr, scratch, arg_parsed.is_short)) {
+                    try namedFieldStartsWithDash(full_name, diag);
+                    try namedNotAlreadyDone(ArgsProto, proto, fname, full_name, diag);
+                    try expectNonPositional(Field, attr, full_name, diag);
+
+                    if (arg_parsed.value) |value| {
+                        @field(res, fname) = argValue(Field.Value, value) catch {
+                            try diag.print("Expect a value of type '{s}' for argument '{s}'", .{ arg.typeStr(Field), full_name });
+                            return error.WrongValueType;
+                        };
+                    }
+                    // If it's a boolean flag, no value needed
+                    else if (Field.Value == bool) {
+                        @field(res, fname) = true;
+                    }
+                    // If the value was needed
+                    else if (arg.needsValue(Field)) {
+                        try diag.print("Expect a value of type '{s}' for argument '{s}'", .{ arg.typeStr(Field), full_name });
+                        return error.ExpectValue;
+                    }
+
+                    @field(proto.fields, fname).done = true;
+                    continue :arg;
                 }
             }
 
             // Positional
             var count: usize = 0;
 
-            inline for (info.field_names, info.field_types, info.field_attrs) |fname, ty, attr| {
-                if (attr.defaultValue(ty)) |def| {
+            inline for (info.field_names, info.field_types, info.field_attrs) |fname, Field, attr| {
+                if (attr.defaultValue(Field)) |def| {
                     if (def.positional) {
                         if (count == parsed_positional) {
-                            @field(res, fname) = argValue(@field(ty, "Value"), name) catch {
+                            @field(res, fname) = argValue(@field(Field, "Value"), name) catch {
                                 try diag.print(
                                     "Expect a value of type '{s}' for positional argument '--{s}'",
-                                    .{ arg.typeStr(ty), kebabFromSnake(fname) },
+                                    .{ arg.typeStr(Field), kebabFromSnake(fname) },
                                 );
                                 return error.WrongValueType;
                             };
@@ -206,6 +218,30 @@ fn parseCmd(self: *Self, Args: type, diag: *Diag, comptime config: Config) AllEr
     return res;
 }
 
+fn namedFieldStartsWithDash(name: []const u8, diag: *Diag) AllErrors!void {
+    // If name matches one of Args's field, it must start with a '-'. We check because
+    // it could be given without a dash (like a positional argument) but match an argument
+    if (name[0] != '-') {
+        try diag.print("Argument must start with '-' or '--', found '{s}'", .{name});
+        return error.UnknownArg;
+    }
+}
+
+fn namedNotAlreadyDone(T: type, proto: T, comptime field_name: []const u8, arg_name: []const u8, diag: *Diag) AllErrors!void {
+    if (@field(proto.fields, field_name).done) {
+        try diag.print("Already parsed argument '{s}' (or its long/short version)", .{arg_name});
+        return error.AlreadyParsed;
+    }
+}
+
+fn expectNonPositional(Field: type, comptime attr: Type.Struct.FieldAttributes, name: []const u8, diag: *Diag) AllErrors!void {
+    // Check if it's a positional, can't use them by their name
+    if (attr.defaultValue(Field)) |def| if (def.positional) {
+        try diag.print("Can't use '{s}' by it's name as it's a positional argument", .{name});
+        return error.NamedPositional;
+    };
+}
+
 fn matchField(name: []const u8, ty: type, comptime attr: Type.Struct.FieldAttributes, arg_name: []const u8, short: bool) bool {
     if (short) {
         return matchFieldShort(ty, attr, arg_name[0]);
@@ -214,6 +250,8 @@ fn matchField(name: []const u8, ty: type, comptime attr: Type.Struct.FieldAttrib
     return std.mem.eql(u8, name, arg_name);
 }
 
+// Checks every fields of Args to see if they have a default value. Inside the default value,
+// we check if the `short` field was given and try to match name against it
 fn matchFieldShort(ty: type, comptime attr: Type.Struct.FieldAttributes, arg_name: u8) bool {
     if (attr.defaultValue(ty)) |def| {
         if (def.short) |short| {

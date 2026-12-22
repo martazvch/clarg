@@ -95,3 +95,12 @@ test "arg too long" {
         ,
     );
 }
+
+test "chain non booleans" {
+    const Args = struct {
+        arg1: Arg(bool) = .{ .short = 'a' },
+        arg2: Arg(6) = .{ .short = 'b' },
+        arg3: Arg(bool) = .{ .short = 'c' },
+    };
+    try clargTest(Args, .{}, &.{ "nonbool", "-abc" }, "Can only chain boolean flags, but '-b' is of type '<int>'");
+}

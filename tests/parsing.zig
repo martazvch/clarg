@@ -326,3 +326,40 @@ test "disabled" {
         try expect(parsed.arg2 == null);
     }
 }
+
+test "bool chain" {
+    const Args = struct {
+        arg1: Arg(bool) = .{ .short = 'a' },
+        arg2: Arg(i64) = .{ .short = 'b' },
+        arg3: Arg(bool) = .{ .short = 'c' },
+        arg4: Arg(bool) = .{ .short = 'd' },
+    };
+
+    {
+        const args = [_][:0]const u8{ "prog", "-c" };
+        var diag: Diag = .empty;
+        const parsed = try clarg.parse(Args, &args, &diag, .{});
+
+        try expect(!parsed.arg1);
+        try expect(parsed.arg3);
+        try expect(!parsed.arg4);
+    }
+    {
+        const args = [_][:0]const u8{ "prog", "-ad" };
+        var diag: Diag = .empty;
+        const parsed = try clarg.parse(Args, &args, &diag, .{});
+
+        try expect(parsed.arg1);
+        try expect(!parsed.arg3);
+        try expect(parsed.arg4);
+    }
+    {
+        const args = [_][:0]const u8{ "prog", "-dac" };
+        var diag: Diag = .empty;
+        const parsed = try clarg.parse(Args, &args, &diag, .{});
+
+        try expect(parsed.arg1);
+        try expect(parsed.arg3);
+        try expect(parsed.arg4);
+    }
+}
